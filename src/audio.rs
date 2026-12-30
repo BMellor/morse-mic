@@ -15,7 +15,7 @@ use pw::{
 use rtrb::{Consumer, Producer};
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
@@ -38,7 +38,7 @@ pub enum Cmd {
 pub struct Status {
     /// None while running normally.
     pub error: Option<String>,
-    /// Something is recording from the virtual microphone.
+    /// An app is connected to the virtual microphone.
     pub in_use: bool,
     pub mic_live: bool,
     /// (node name, description)
@@ -54,6 +54,25 @@ struct Shared {
     mic_rx: Mutex<Consumer<f32>>,
     main: Mutex<(Voice, Mixer)>,
     monitor: Mutex<Voice>,
+}
+
+/// Which PipeWire links come from our virtual microphone.
+#[derive(Default)]
+struct Usage {
+    sources: HashSet<u32>,
+    /// link id -> id of the node it takes audio from
+    links: HashMap<u32, u32>,
+}
+
+impl Usage {
+    fn remove(&mut self, id: u32) {
+        self.sources.remove(&id);
+        self.links.remove(&id);
+    }
+
+    fn in_use(&self) -> bool {
+        self.links.values().any(|node| self.sources.contains(node))
+    }
 }
 
 type Listener = StreamListener<()>;
@@ -127,12 +146,31 @@ fn session(
         let (mics, status) = (mics.clone(), shared.status.clone());
         move || status.lock().unwrap().mics = mics.borrow().values().cloned().collect()
     };
+    // The virtual mic is in use when something is linked to it. Its stream state can't tell: the
+    // whole node group runs whenever the real mic or the sidetone does.
+    let usage = Rc::new(RefCell::new(Usage::default()));
+    let publish_usage = {
+        let status = shared.status.clone();
+        move |usage: &Usage| status.lock().unwrap().in_use = usage.in_use()
+    };
     let _registry_listener = registry
         .add_listener_local()
         .global({
             let (mics, publish) = (mics.clone(), publish.clone());
+            let (usage, publish_usage) = (usage.clone(), publish_usage.clone());
             move |g| {
                 let Some(props) = g.props else { return };
+                if g.type_ == pw::types::ObjectType::Link {
+                    if let Some(node) = props.get("link.output.node").and_then(|id| id.parse().ok()) {
+                        usage.borrow_mut().links.insert(g.id, node);
+                        publish_usage(&usage.borrow());
+                    }
+                    return;
+                }
+                if g.type_ == pw::types::ObjectType::Node && props.get("node.name") == Some(NODE_NAME) {
+                    usage.borrow_mut().sources.insert(g.id);
+                    publish_usage(&usage.borrow());
+                }
                 let class = props.get("media.class").unwrap_or("");
                 let name = props.get("node.name").unwrap_or("");
                 if !(class.starts_with("Audio/Source") || class == "Audio/Duplex") || name == NODE_NAME {
@@ -144,6 +182,8 @@ fn session(
             }
         })
         .global_remove(move |id| {
+            usage.borrow_mut().remove(id);
+            publish_usage(&usage.borrow());
             if mics.borrow_mut().remove(&id).is_some() {
                 publish();
             }
@@ -291,14 +331,13 @@ fn source_stream(core: &CoreRc, shared: &Arc<Shared>) -> Result<Connected> {
     props.insert("node.name", NODE_NAME);
     props.insert("node.description", NODE_DESCRIPTION);
     props.insert("node.virtual", "true");
-    let status = shared.status.clone();
     let sh = shared.clone();
     connect(
         core,
         NODE_NAME,
         props,
         Direction::Output,
-        move |on| status.lock().unwrap().in_use = on,
+        |_| {},
         move |s| {
             playback(s, |out| {
                 let (Ok(mut main), Ok(mut mic)) = (sh.main.try_lock(), sh.mic_rx.try_lock()) else { return };
@@ -378,4 +417,24 @@ fn monitor_stream(core: &CoreRc, shared: &Arc<Shared>) -> Result<Connected> {
             })
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_use_only_while_linked_from_the_virtual_mic() {
+        let mut u = Usage::default();
+        u.links.insert(10, 2); // some other node, such as our own sidetone
+        u.sources.insert(1);
+        assert!(!u.in_use());
+        u.links.insert(11, 1);
+        u.links.insert(12, 1);
+        assert!(u.in_use());
+        u.remove(11);
+        assert!(u.in_use());
+        u.remove(12);
+        assert!(!u.in_use());
+    }
 }
