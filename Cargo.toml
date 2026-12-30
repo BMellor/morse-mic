@@ -1,0 +1,20 @@
+[package]
+name = "m32-keyer"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+alsa = "0.12.2"
+anyhow = "1.0.105"
+eframe = "0.38.1"
+pipewire = { version = "0.10.1", features = ["v0_3_49"] }
+rtrb = "0.4.1"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.2.3"
+rustix = { version = "1.1", features = ["event", "fs", "termios"] }
+
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
