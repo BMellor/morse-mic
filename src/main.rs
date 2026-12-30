@@ -1,6 +1,7 @@
 //! Adds Morse from a Morserino M32 Pocket to your microphone, as a virtual PipeWire microphone.
 mod audio;
 mod config;
+mod keyboard;
 mod keyer;
 mod midi;
 mod morse;
@@ -85,7 +86,8 @@ fn main() -> Result<()> {
             .with_min_inner_size([420.0, 300.0]),
         ..Default::default()
     };
-    let app = ui::App { config, params, status, midi, keys, audio, view: Default::default() };
+    let keyboard = keyboard::Keyboard::new(keys.clone());
+    let app = ui::App { config, params, status, midi, keys, keyboard, audio, view: Default::default() };
     eframe::run_native("M32 Keyer", options, Box::new(|_| Ok(Box::new(app))))
         .map_err(|e| anyhow::anyhow!("could not open the window: {e}"))?;
     let _ = quit.send(audio::Cmd::Quit);

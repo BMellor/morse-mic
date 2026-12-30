@@ -36,8 +36,11 @@ a second, delayed tone.
 - **Mute mic**: silences only the real microphone; Morse still goes through.
 - **Rise / fall** and its shape: how softly each element starts and ends. Short edges click.
 - **Hear the tone here too**: local sidetone. Leave it off if you listen to the M32 itself.
-- **Speed, Farnsworth, iambic mode**: only for typed text, and for the M32's *MIDI Paddles*
-  option, where this program forms the elements.
+- **Speed, Farnsworth, iambic mode**: only for typed text, keyboard paddles, and the M32's *MIDI
+  Paddles* option, where this program forms the elements.
+- **Key with the arrow keys**: Left is dit, Up is dah, Down is a straight key. Works
+  while the window has focus and no text box is active; losing focus releases the key. Turn on
+  the local sidetone to hear yourself.
 
 Settings are saved in `~/.config/m32-keyer/config.toml`. `m32-keyer --headless` runs without a
 window and `m32-keyer --setup-m32` does the M32 setup from a terminal.

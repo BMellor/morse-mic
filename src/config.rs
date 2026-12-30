@@ -24,6 +24,8 @@ pub struct Config {
     pub text_wpm: f32,
     pub mode_b: bool,
     pub swap_paddles: bool,
+    /// Arrow keys act as paddles and straight key.
+    pub keyboard: bool,
 }
 
 impl Default for Config {
@@ -45,6 +47,7 @@ impl Default for Config {
             text_wpm: 10.0,
             mode_b: true,
             swap_paddles: false,
+            keyboard: false,
         }
     }
 }

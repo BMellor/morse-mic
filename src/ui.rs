@@ -1,6 +1,7 @@
 use crate::{
     audio::{Cmd, NODE_DESCRIPTION, Status},
     config::Config,
+    keyboard::Keyboard,
     keyer::Input,
     params::Params,
     serial,
@@ -26,6 +27,7 @@ pub struct App {
     pub status: Arc<Mutex<Status>>,
     pub midi: Arc<AtomicBool>,
     pub keys: mpsc::Sender<Input>,
+    pub keyboard: Keyboard,
     pub audio: pipewire::channel::Sender<Cmd>,
     pub view: View,
 }
@@ -150,7 +152,7 @@ impl App {
 
     fn sending_section(&mut self, ui: &mut egui::Ui) {
         let c = &mut self.config;
-        ui.label(RichText::new("With MIDI Keyer, the M32 sets its own speed. These apply to typed text and to MIDI Paddles.").small());
+        ui.label(RichText::new("With MIDI Keyer, the M32 sets its own speed. These apply to typed text, keyboard paddles and MIDI Paddles.").small());
         ui.add(Slider::new(&mut c.char_wpm, 5.0..=50.0).suffix(" WPM").fixed_decimals(0).text("Speed"));
         ui.horizontal(|ui| {
             ui.checkbox(&mut c.farnsworth, "Farnsworth");
@@ -176,6 +178,11 @@ impl App {
                 let _ = self.keys.send(Input::Release);
             }
         });
+        ui.checkbox(&mut c.keyboard, "Key with the arrow keys:  ← dit   ↑ dah   ↓ straight key")
+            .on_hover_text("Works while this window has focus and you are not typing in a text box");
+        if c.keyboard && !c.monitor {
+            ui.label(RichText::new("Turn on \"Hear the tone here too\" to hear yourself.").small());
+        }
         let held = ui.button("Hold to key").is_pointer_button_down_on();
         if held != self.view.test_key {
             self.view.test_key = held;
@@ -198,6 +205,10 @@ fn meter(ui: &mut egui::Ui, name: &str, level: &mut f32, peak: f32) {
 }
 
 impl eframe::App for App {
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.keyboard.frame(raw, self.config.keyboard, ctx.text_edit_focused());
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         ui.ctx().request_repaint_after(Duration::from_millis(33));
         let status = self.status.lock().unwrap().clone();
